@@ -250,7 +250,11 @@
             현대 i30 GD (4,300×1,780×1,470mm)
           </span>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="openSyncModalBtn" type="button" class="glass-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-white/20 transition">
+            <span id="syncStatusDot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+            <span id="syncStatusText">실시간 동기화</span>
+          </button>
           <button id="copyItineraryTopBtn" type="button" class="glass-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-white/20 transition">
             <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
             일정 복사
@@ -1104,6 +1108,60 @@
     </div>
   </div>
 
+  <!-- REALTIME SYNC MODAL -->
+  <div id="syncSettingsModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-sm sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+      <div class="sticky top-0 bg-white/95 backdrop-blur border-b border-slate-100 px-5 py-3.5 flex items-center justify-between gap-3 z-10">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">실시간 동기화 설정 (Firebase)</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">무료 Firebase Realtime Database를 연결하면 두 기기에서 실시간 반영됩니다.</p>
+        </div>
+        <button id="closeSyncModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="닫기">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div id="syncBannerBox" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="syncModalDot" class="w-2.5 h-2.5 rounded-full bg-slate-400 shrink-0"></span>
+            <span id="syncModalStatusLabel" class="font-bold">로컬 저장 모드 (동기화 미연결)</span>
+          </div>
+          <span id="syncLastTime" class="text-[10px] text-slate-400"></span>
+        </div>
+
+        <form id="syncConfigForm" class="space-y-3">
+          <div>
+            <label for="syncDbUrlInput" class="block text-xs font-bold text-slate-700 mb-1">Firebase Realtime Database URL</label>
+            <input id="syncDbUrlInput" type="url" placeholder="https://프로젝트명-default-rtdb.asia-southeast1.firebasedatabase.app" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400" />
+          </div>
+          <div>
+            <label for="syncRoomIdInput" class="block text-xs font-bold text-slate-700 mb-1">공유 방 코드 (영문/숫자)</label>
+            <input id="syncRoomIdInput" type="text" maxlength="40" placeholder="seoul-2026-1226" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400" />
+            <p class="text-[10.5px] text-slate-400 mt-1">같은 DB URL과 방 코드를 쓰는 모든 기기(내 폰·여자친구 폰·PC)가 실시간 연동됩니다.</p>
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <button type="submit" class="flex-1 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition shadow-sm">
+              연결 및 실시간 동기화 시작
+            </button>
+            <button type="button" id="disconnectSyncBtn" class="px-3.5 py-2.5 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-600 text-xs font-bold transition">
+              연결 해제
+            </button>
+          </div>
+        </form>
+
+        <div class="pt-3 border-t border-slate-100 space-y-2">
+          <button type="button" id="copySyncShareLinkBtn" class="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
+            <i data-lucide="link" class="w-3.5 h-3.5"></i>
+            여자친구 폰 자동연결 링크 복사
+          </button>
+          <p class="text-[10.5px] text-slate-500 leading-relaxed">
+            GitHub Pages 주소에서 위 버튼으로 링크를 복사해 카톡으로 보내면, 상대방은 링크를 한 번 여는 것만으로 설정 없이 바로 실시간 동기화됩니다.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="toast" class="hidden fixed bottom-20 sm:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl"></div>
 
@@ -1393,18 +1451,216 @@
       } catch (e) {}
     }
 
+    // =========================================================================
+    // REALTIME SYNC (Firebase Realtime Database REST + SSE, zero external SDK)
+    // GitHub Pages index.html에 아래 주소를 직접 넣어두면 별도 설정 없이 자동 연결됩니다.
+    // =========================================================================
+    const DEFAULT_FIREBASE_DB_URL = '';
+    const DEFAULT_SYNC_ROOM = 'seoul-2026-1226';
+    const SYNC_CFG_KEY = 'seoul_trip_2026_sync_cfg_v1';
+    const MY_CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
+
+    let syncConfig = { dbUrl: DEFAULT_FIREBASE_DB_URL, roomId: DEFAULT_SYNC_ROOM };
+    let syncEventSource = null;
+    let syncPushTimer = null;
+    let syncLastRemoteTs = 0;
+    let isApplyingRemote = false;
+
+    function normalizeDbUrl(url) {
+      return (url || '').trim().replace(/\/+$/, '');
+    }
+
+    function sanitizeRoomId(room) {
+      return (room || DEFAULT_SYNC_ROOM).trim().replace(/[^a-zA-Z0-9_-]/g, '') || DEFAULT_SYNC_ROOM;
+    }
+
+    function getSerializableState() {
+      return {
+        favorites: state.favorites,
+        itinerary: state.itinerary,
+        dayNotes: state.dayNotes,
+        itemTimes: state.itemTimes,
+        customSpots: state.customSpots,
+        checklist: state.checklist,
+        budget: state.budget
+      };
+    }
+
+    function updateSyncStatusUI(mode, msg) {
+      const dot = document.getElementById('syncStatusDot');
+      const txt = document.getElementById('syncStatusText');
+      const mDot = document.getElementById('syncModalDot');
+      const mTxt = document.getElementById('syncModalStatusLabel');
+      const mTime = document.getElementById('syncLastTime');
+      const styles = {
+        off:        { dot: 'bg-slate-300', text: '실시간 동기화', modal: '로컬 저장 모드 (동기화 미연결)' },
+        connecting: { dot: 'bg-amber-400 animate-pulse', text: '동기화 연결 중', modal: 'Firebase 서버에 연결 중...' },
+        on:         { dot: 'bg-emerald-400 animate-pulse', text: '실시간 동기화 ON', modal: `실시간 동기화 중 (방: ${syncConfig.roomId})` },
+        error:      { dot: 'bg-rose-500', text: '동기화 오류', modal: msg || '연결 오류 (DB URL 및 규칙 확인)' }
+      };
+      const st = styles[mode] || styles.off;
+      if (dot) dot.className = `w-2 h-2 rounded-full ${st.dot}`;
+      if (txt) txt.textContent = st.text;
+      if (mDot) mDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${st.dot}`;
+      if (mTxt) mTxt.textContent = msg || st.modal;
+      if (mTime && mode === 'on') {
+        const now = new Date();
+        mTime.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      }
+    }
+
+    function loadSyncConfig() {
+      try {
+        const raw = localStorage.getItem(SYNC_CFG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.dbUrl) {
+            syncConfig.dbUrl = normalizeDbUrl(parsed.dbUrl);
+            syncConfig.roomId = sanitizeRoomId(parsed.roomId);
+          }
+        }
+      } catch (e) {}
+      // URL query (?db=...&room=...) overrides and saves automatically for 1-click sharing
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const qDb = params.get('db');
+        const qRoom = params.get('room');
+        if (qDb) {
+          syncConfig.dbUrl = normalizeDbUrl(qDb);
+          syncConfig.roomId = sanitizeRoomId(qRoom || syncConfig.roomId);
+          localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(syncConfig));
+        }
+      } catch (e) {}
+      if (!syncConfig.dbUrl && DEFAULT_FIREBASE_DB_URL) {
+        syncConfig.dbUrl = normalizeDbUrl(DEFAULT_FIREBASE_DB_URL);
+        syncConfig.roomId = sanitizeRoomId(DEFAULT_SYNC_ROOM);
+      }
+    }
+
+    function applyRemotePayload(payload, showNotice = true) {
+      if (!payload || typeof payload !== 'object' || !payload.state) return;
+      if (payload.clientId === MY_CLIENT_ID) return;
+      if (payload.updatedAt && payload.updatedAt <= syncLastRemoteTs) return;
+      syncLastRemoteTs = payload.updatedAt || Date.now();
+
+      const p = payload.state;
+      isApplyingRemote = true;
+      try {
+        if (Array.isArray(p.favorites)) state.favorites = p.favorites;
+        if (p.itinerary && typeof p.itinerary === 'object') {
+          state.itinerary = {
+            1: Array.isArray(p.itinerary[1]) ? p.itinerary[1] : [],
+            2: Array.isArray(p.itinerary[2]) ? p.itinerary[2] : [],
+            3: Array.isArray(p.itinerary[3]) ? p.itinerary[3] : []
+          };
+        }
+        if (p.dayNotes && typeof p.dayNotes === 'object') {
+          state.dayNotes = { 1: p.dayNotes[1] || '', 2: p.dayNotes[2] || '', 3: p.dayNotes[3] || '' };
+        }
+        if (p.itemTimes && typeof p.itemTimes === 'object') state.itemTimes = p.itemTimes;
+        if (Array.isArray(p.customSpots)) state.customSpots = p.customSpots;
+        syncCustomSpotsToCatalog();
+        if (Array.isArray(p.checklist) && p.checklist.length) state.checklist = p.checklist;
+        if (p.budget && typeof p.budget === 'object') state.budget = { ...DEFAULT_BUDGET, ...p.budget };
+
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(getSerializableState())); } catch (e) {}
+        updateKPIs();
+        renderItinerary();
+        renderSpots();
+        renderBudget();
+        renderChecklist();
+        if (tripMap && state.activeTab === 'map') renderMapView(false);
+        updateSyncStatusUI('on');
+        if (showNotice) showToast('실시간으로 일정이 업데이트됐어요!');
+      } finally {
+        isApplyingRemote = false;
+      }
+    }
+
+    function pushRemoteStateImmediate() {
+      if (!syncConfig.dbUrl) return;
+      const endpoint = `${syncConfig.dbUrl}/trips/${encodeURIComponent(syncConfig.roomId)}.json`;
+      const ts = Date.now();
+      syncLastRemoteTs = ts;
+      fetch(endpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: MY_CLIENT_ID,
+          updatedAt: ts,
+          state: getSerializableState()
+        })
+      }).then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        updateSyncStatusUI('on');
+      }).catch(() => {
+        updateSyncStatusUI('error', '저장 실패 (Firebase 읽기/쓰기 규칙 확인)');
+      });
+    }
+
+    function scheduleRemotePush() {
+      if (!syncConfig.dbUrl || isApplyingRemote) return;
+      clearTimeout(syncPushTimer);
+      syncPushTimer = setTimeout(pushRemoteStateImmediate, 320);
+    }
+
+    function disconnectRealtimeSync() {
+      if (syncEventSource) {
+        syncEventSource.close();
+        syncEventSource = null;
+      }
+      clearTimeout(syncPushTimer);
+    }
+
+    function connectRealtimeSync() {
+      disconnectRealtimeSync();
+      if (!syncConfig.dbUrl) {
+        updateSyncStatusUI('off');
+        return;
+      }
+      updateSyncStatusUI('connecting');
+      const endpoint = `${syncConfig.dbUrl}/trips/${encodeURIComponent(syncConfig.roomId)}.json`;
+
+      // Initial fetch (seeds room if empty)
+      fetch(endpoint)
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(data => {
+          if (data && data.state) {
+            applyRemotePayload(data, false);
+          } else {
+            pushRemoteStateImmediate();
+          }
+          updateSyncStatusUI('on');
+        })
+        .catch(() => {
+          updateSyncStatusUI('error', '연결 실패 (URL 또는 테스트 규칙 확인)');
+        });
+
+      // Live SSE stream for instant cross-device push
+      try {
+        syncEventSource = new EventSource(endpoint);
+        syncEventSource.addEventListener('put', (e) => {
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg && msg.path === '/' && msg.data && msg.data.state) {
+              applyRemotePayload(msg.data, true);
+            }
+          } catch (err) {}
+        });
+        syncEventSource.onopen = () => updateSyncStatusUI('on');
+        syncEventSource.onerror = () => {
+          if (syncEventSource && syncEventSource.readyState === EventSource.CLOSED) {
+            updateSyncStatusUI('error', '실시간 연결 끊김 (다시 시도 중)');
+          }
+        };
+      } catch (e) {}
+    }
+
     function saveState() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          favorites: state.favorites,
-          itinerary: state.itinerary,
-          dayNotes: state.dayNotes,
-          itemTimes: state.itemTimes,
-          customSpots: state.customSpots,
-          checklist: state.checklist,
-          budget: state.budget
-        }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(getSerializableState()));
       } catch (e) {}
+      scheduleRemotePush();
     }
 
     function copyText(text, successMsg) {
@@ -3390,6 +3646,63 @@
         input.value = '';
         saveState(); updateKPIs(); renderChecklist(); showToast('체크리스트에 추가했어요.');
       });
+
+      // Realtime Sync Modal & Auto-connect
+      const syncModal = document.getElementById('syncSettingsModal');
+      const syncUrlInput = document.getElementById('syncDbUrlInput');
+      const syncRoomInput = document.getElementById('syncRoomIdInput');
+      const openSyncModal = () => {
+        if (syncUrlInput) syncUrlInput.value = syncConfig.dbUrl || '';
+        if (syncRoomInput) syncRoomInput.value = syncConfig.roomId || DEFAULT_SYNC_ROOM;
+        syncModal?.classList.remove('hidden');
+        lucide.createIcons();
+      };
+      const closeSyncModal = () => syncModal?.classList.add('hidden');
+      document.getElementById('openSyncModalBtn')?.addEventListener('click', openSyncModal);
+      document.getElementById('closeSyncModalBtn')?.addEventListener('click', closeSyncModal);
+      syncModal?.addEventListener('click', e => { if (e.target.id === 'syncSettingsModal') closeSyncModal(); });
+
+      document.getElementById('syncConfigForm')?.addEventListener('submit', e => {
+        e.preventDefault();
+        const url = normalizeDbUrl(syncUrlInput.value);
+        const room = sanitizeRoomId(syncRoomInput.value);
+        if (!url || !url.startsWith('https://')) {
+          showToast('https://로 시작하는 Firebase DB URL을 입력해 주세요.');
+          return;
+        }
+        syncConfig = { dbUrl: url, roomId: room };
+        try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(syncConfig)); } catch (err) {}
+        connectRealtimeSync();
+        showToast('실시간 동기화를 연결했어요!');
+      });
+
+      document.getElementById('disconnectSyncBtn')?.addEventListener('click', () => {
+        disconnectRealtimeSync();
+        syncConfig = { dbUrl: '', roomId: DEFAULT_SYNC_ROOM };
+        try { localStorage.removeItem(SYNC_CFG_KEY); } catch (err) {}
+        if (syncUrlInput) syncUrlInput.value = '';
+        updateSyncStatusUI('off');
+        showToast('실시간 동기화를 해제했어요.');
+      });
+
+      document.getElementById('copySyncShareLinkBtn')?.addEventListener('click', () => {
+        if (!syncConfig.dbUrl) {
+          showToast('먼저 Firebase DB URL을 입력하고 연결해 주세요.');
+          return;
+        }
+        const base = window.location.origin + window.location.pathname;
+        const shareUrl = `${base}?db=${encodeURIComponent(syncConfig.dbUrl)}&room=${encodeURIComponent(syncConfig.roomId)}`;
+        copyText(shareUrl, '자동연결 공유 링크를 복사했어요! 카톡으로 보내세요.');
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && syncConfig.dbUrl) {
+          connectRealtimeSync();
+        }
+      });
+
+      loadSyncConfig();
+      connectRealtimeSync();
 
       lucide.createIcons();
     }
